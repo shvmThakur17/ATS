@@ -87,6 +87,62 @@ class EntityTests(unittest.TestCase):
         self.assertEqual(self.values(S.EXPERIENCE, text, E.DESCRIPTION), [text])
         self.assertEqual(self.values(S.EXPERIENCE, text, E.COMPANY), [])
 
+    def test_date_range_with_a_corrupted_dash(self):
+        text = "Software Engineer\nJuly 2022 \u00fb Jan 2025"
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DATE_RANGE), ["July 2022 \u00fb Jan 2025"])
+
+    def test_more_job_titles_and_still_working_words(self):
+        for title in ("QA Lead", "Test Specialist", "Project Coordinator", "Data Scientist"):
+            with self.subTest(title=title):
+                self.assertEqual(self.values(S.EXPERIENCE, title, E.ROLE), [title])
+        text = "Infosys | Jan 2021 - Till date"
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.COMPANY), ["Infosys"])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DATE_RANGE), ["Jan 2021 - Till date"])
+
+    def test_experience_company_and_date_on_one_line(self):
+        text = "22nd Century Software Solutions | 2022- Present ( Subsidiary of Outline )"
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.COMPANY), ["22nd Century Software Solutions"])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DATE_RANGE), ["2022- Present"])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.UNKNOWN), ["( Subsidiary of Outline )"])
+
+    def test_experience_role_company_and_dates_on_one_line(self):
+        text = "Software Engineer | Acme Pvt | Jan 2020 - Mar 2022"
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.ROLE), ["Software Engineer"])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.COMPANY), ["Acme Pvt"])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DATE_RANGE), ["Jan 2020 - Mar 2022"])
+
+    def test_experience_bullets_and_wrapped_lines_are_description(self):
+        text = " Built an invoice tool that\nreduced manual work by half"  # symbol-font bullet, wrapped line
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DESCRIPTION),
+                         [" Built an invoice tool that", "reduced manual work by half"])
+
+    def test_experience_long_line_with_a_role_word_is_not_a_role(self):
+        text = "Worked on this as a role of Front-End Developer"
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.ROLE), [])
+        self.assertEqual(self.values(S.EXPERIENCE, text, E.DESCRIPTION), [text])
+
+    def test_experience_symbol_only_line_is_ignored(self):
+        self.assertEqual(self.values(S.EXPERIENCE, "", E.DESCRIPTION), [])
+
+    def test_bullet_symbols(self):
+        from app.parsing.entities.entity_rules import BULLET
+        for marker in ("•", "", "➢", "✓", "–", "1.", "2)"):
+            with self.subTest(marker=marker):
+                self.assertTrue(BULLET.match(f"{marker} Built APIs"))
+        self.assertFalse(BULLET.match("Built APIs"))
+
+    def test_certification_without_a_keyword(self):
+        self.assertEqual(self.values(S.CERTIFICATIONS, "Angular 13 Udemy Course", E.CERTIFICATION),
+                         ["Angular 13 Udemy Course"])
+
+    def test_degree_forms(self):
+        text = "Bachelor's Degree in Computer Applications"
+        self.assertEqual(self.values(S.EDUCATION, text, E.DEGREE), ["Bachelor's Degree"])
+        self.assertEqual(self.values(S.EDUCATION, text, E.FIELD_OF_STUDY), ["Computer Applications"])
+        for degree in ("BCA", "MCA", "B.E", "B.Com"):
+            with self.subTest(degree=degree):
+                self.assertEqual(self.values(S.EDUCATION, degree, E.DEGREE), [degree])
+
     def test_institution(self):
         self.assertEqual(self.values(S.EDUCATION, "XYZ University", E.INSTITUTION), ["XYZ University"])
 

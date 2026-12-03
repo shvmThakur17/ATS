@@ -102,8 +102,8 @@ class EvidenceKind(str, Enum):
 DEFAULT_QUERY_CHUNK_TYPES = {
     QueryType.REQUIRED_SKILLS.value: (),
     QueryType.PREFERRED_SKILLS.value: (),
-    QueryType.RESPONSIBILITIES.value: ("WORK_EXPERIENCE", "PROJECT", "SUMMARY"),
-    QueryType.EXPERIENCE.value: ("WORK_EXPERIENCE", "SUMMARY"),
+    QueryType.RESPONSIBILITIES.value: ("WORK_EXPERIENCE", "PROJECT", "SUMMARY", "OTHER"),
+    QueryType.EXPERIENCE.value: ("WORK_EXPERIENCE", "SUMMARY", "OTHER"),
     QueryType.EDUCATION.value: ("EDUCATION", "CERTIFICATION"),
 }
 
@@ -303,7 +303,7 @@ class CandidateMatch(FrozenModel):
     def grouped_evidence(self) -> dict[str, tuple[MatchEvidence, ...]]:
         """Evidence by chunk type, in a fixed type order; types without evidence are absent."""
         order = ("SUMMARY", "WORK_EXPERIENCE", "PROJECT", "EDUCATION", "SKILLS", "CERTIFICATION", "AWARD",
-                 "LANGUAGE", "INTEREST", "CONTACT")
+                 "LANGUAGE", "INTEREST", "CONTACT", "OTHER")
         return {t: tuple(e for e in self.evidence if e.chunk_type == t) for t in order
                 if any(e.chunk_type == t for e in self.evidence)}
 

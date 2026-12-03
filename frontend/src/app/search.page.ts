@@ -23,7 +23,7 @@ export class SearchPage {
   educationRequired = false;
   responsibilities = '';
   additionalPreferences = '';
-  includeReasoning = false;
+  includeReasoning = true;
   skillMessage = '';
   readonly loading = signal(false);
   readonly error = signal<ApiErrorInfo | null>(null);

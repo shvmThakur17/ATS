@@ -81,8 +81,8 @@ def print_entities(result):
 
 
 def main():
-    relative_path = Path("uploads/Kukoo.pdf")
-    pdf_path = PROJECT_ROOT / relative_path
+    pdf_path = Path(next((a for a in sys.argv[1:] if not a.startswith("--")), PROJECT_ROOT / "uploads" / "Kukoo.pdf"))
+    relative_path = pdf_path.relative_to(PROJECT_ROOT) if pdf_path.is_relative_to(PROJECT_ROOT) else pdf_path
     print("=" * 50)
     print("RESUME ENTITY INSPECTION")
     print(f"File: {relative_path.as_posix()}")

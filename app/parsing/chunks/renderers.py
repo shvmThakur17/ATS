@@ -53,6 +53,13 @@ def render_list(items):
     return ", ".join(item.value for item in items), ("value",)
 
 
+def render_other(section, text):
+    """Leftover text, with the section it was found under when that is known."""
+    if section == "UNKNOWN":
+        return text, ("unassigned",)
+    return f"Section: {section.replace('_', ' ').title()}\n{text}", ("unassigned",)
+
+
 def render_contact(candidate):
     # Email and phone are deliberately excluded from the embedded text.
     return labeled((("Name", candidate.name, "name"), ("Location", candidate.location, "location")))

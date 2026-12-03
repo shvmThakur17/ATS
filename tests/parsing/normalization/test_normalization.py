@@ -66,6 +66,11 @@ class DateTests(unittest.TestCase):
     def test_month_present(self):
         self.assertEqual(self.fields("Jan 2025 - Present"), (2025, 1, None, None, True, "2025-01 / Present"))
 
+    def test_other_words_for_still_working(self):
+        for end in ("Till date", "till now", "Current", "Ongoing"):
+            with self.subTest(end=end):
+                self.assertEqual(self.fields(f"Jan 2021 - {end}"), (2021, 1, None, None, True, "2021-01 / Present"))
+
     def test_full_month_range(self):
         self.assertEqual(self.fields("January 2022 - March 2024"), (2022, 1, 2024, 3, False, "2022-01 / 2024-03"))
 

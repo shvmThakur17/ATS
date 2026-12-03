@@ -48,7 +48,7 @@ def print_section_evidence(section):
 
 
 def main():
-    pdf_path = PROJECT_ROOT / "uploads" / "Kukoo.pdf"
+    pdf_path = Path(next((a for a in sys.argv[1:] if not a.startswith("--")), PROJECT_ROOT / "uploads" / "Kukoo.pdf"))  # any PDF: pass its path
 
     if not pdf_path.is_file():
         raise FileNotFoundError(

@@ -16,14 +16,17 @@ class OllamaService:
             "prompt": prompt,
             "stream": False,
             "format": "json",
+            "think": False, 
+            "keep_alive": "30m", 
             "options": {
                 "temperature": 0,
-                "num_predict": 150
+                "num_predict": 400,
+                "num_ctx": 4096, 
             }
         }
 
         try:
-            response = requests.post(url=url, json=payload, timeout=(3, 10))
+            response = requests.post(url=url, json=payload, timeout=(3, 60))
 
             response.raise_for_status()
 

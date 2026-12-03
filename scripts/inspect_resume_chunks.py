@@ -55,6 +55,8 @@ def check_embedding_ready(resume, chunks):
             problems.append(f"{c.chunk_id}: empty text")
         if not (c.provenance.fields and c.provenance.logical_block_ids and c.provenance.page_numbers):
             problems.append(f"{c.chunk_id}: lost provenance")
+        if c.chunk_type.value == "OTHER":
+            continue  # leftover text comes from unclaimed M6 text, so it has no M9 value to compare with
         pieces = []
         for line in c.text.split("\n"):
             label, sep, rest = line.partition(": ")
@@ -74,7 +76,7 @@ def check_embedding_ready(resume, chunks):
 
 
 def main():
-    pdf_path = PROJECT_ROOT / "uploads" / "Kukoo.pdf"
+    pdf_path = Path(next((a for a in sys.argv[1:] if not a.startswith("--")), PROJECT_ROOT / "uploads" / "Kukoo.pdf"))  # any PDF: pass its path
     if not pdf_path.is_file():
         raise FileNotFoundError(f"Input PDF does not exist: {pdf_path}")
     document = run_stage("M1 PDF Object Extraction", extract_pdf, pdf_path)
@@ -110,7 +112,8 @@ def main():
                         (ChunkType.PROJECT, "Project"), (ChunkType.EDUCATION, "Education"),
                         (ChunkType.SKILLS, "Skills"), (ChunkType.CERTIFICATION, "Certification"),
                         (ChunkType.AWARD, "Award"), (ChunkType.LANGUAGE, "Language"),
-                        (ChunkType.INTEREST, "Interest"), (ChunkType.CONTACT, "Contact")):
+                        (ChunkType.INTEREST, "Interest"), (ChunkType.CONTACT, "Contact"),
+                        (ChunkType.OTHER, "Other (leftover text)")):
         print(f"{label} chunks: {counts[kind]}")
     print(f"(contact chunk {'enabled' if include_contact else 'disabled; pass --contact to enable'})")
 

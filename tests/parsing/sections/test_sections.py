@@ -72,6 +72,53 @@ class SectionTests(unittest.TestCase):
     def test_unknown_text(self):
         self.assertEqual(self.classify([("Random text", False, 50, 100)]).blocks[0].section_type, SectionType.UNKNOWN)
 
+    def test_blank_block_does_not_end_a_section(self):
+        result = self.classify([("Experience", True, 50, 100), ("Built APIs.", False, 50, 140),
+                                (" ", False, 50, 160), ("Fixed many bugs.", False, 50, 180)])
+        self.assertEqual([b.section_type for b in result.blocks], [SectionType.EXPERIENCE] * 4)
+
+    def test_content_read_after_a_page_header_goes_back_to_its_section(self):
+        # The reader visits the page header (y=20) after the first job, then continues below the job.
+        result = self.classify([("Experience", True, 50, 100), ("Built APIs.", False, 50, 140),
+                                ("Jane Doe", True, 50, 20), ("Fixed many bugs.", False, 50, 180)])
+        self.assertEqual([b.section_type for b in result.blocks],
+                         [SectionType.EXPERIENCE, SectionType.EXPERIENCE, SectionType.UNKNOWN, SectionType.EXPERIENCE])
+
+    def test_bold_project_title_inside_experience_stays_in_experience(self):
+        result = self.classify([("Experience", True, 50, 100), ("Billing Portal", True, 50, 140),
+                                ("A portal that bills clients.", False, 50, 160)])
+        self.assertEqual([b.section_type for b in result.blocks], [SectionType.EXPERIENCE] * 3)
+
+    def test_sub_heading_then_bold_project_name_stays_in_experience(self):
+        result = self.classify([("Experience", True, 50, 100), ("Core Platform Capabilities", True, 50, 140),
+                                ("OMNI Channel Platform", True, 50, 180), ("A platform for campaigns.", False, 50, 200)])
+        self.assertEqual([b.section_type for b in result.blocks], [SectionType.EXPERIENCE] * 4)
+
+    def test_plain_text_at_top_of_a_later_page_stays_in_the_section(self):
+        # The reader visits the bottom of page 2 first and the top of page 2 afterwards.
+        result = self.classify([("Experience", True, 50, 100), ("Built APIs.", False, 50, 140)],
+                               [("Fixed many bugs.", False, 50, 400), ("More bullets.", False, 50, 20)])
+        self.assertEqual([b.section_type for b in result.blocks],
+                         [SectionType.EXPERIENCE] * 4)
+
+    def test_jump_to_the_top_of_the_headings_own_page_is_not_content(self):
+        result = self.classify([("Experience", True, 50, 100), ("Built APIs.", False, 50, 140),
+                                ("Page 1 of 3", False, 50, 20)])
+        self.assertEqual(result.blocks[2].section_type, SectionType.UNKNOWN)
+
+    def test_known_closing_heading_ends_experience(self):
+        result = self.classify([("Experience", True, 50, 100), ("Built APIs.", False, 50, 140),
+                                ("Declaration", True, 50, 180), ("All details are true.", False, 50, 200)])
+        self.assertEqual([b.section_type for b in result.blocks],
+                         [SectionType.EXPERIENCE, SectionType.EXPERIENCE, SectionType.OTHER, SectionType.OTHER])
+
+    def test_more_heading_names(self):
+        for text, section in (("Work History", SectionType.EXPERIENCE), ("Key Skills", SectionType.SKILLS),
+                              ("Career Objective", SectionType.SUMMARY), ("Academic Projects", SectionType.PROJECTS),
+                              ("Languages Known", SectionType.LANGUAGES), ("Training", SectionType.CERTIFICATIONS)):
+            with self.subTest(text=text):
+                self.assertEqual(self.classify([(text, True, 50, 100)]).blocks[0].section_type, section)
+
     def test_boundaries_and_inherited_heading_reference(self):
         result = self.classify([("Skills", True, 50, 100), ("Python", False, 50, 140),
                                 ("Projects", True, 50, 180), ("Application", False, 50, 220)])

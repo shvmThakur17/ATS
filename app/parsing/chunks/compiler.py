@@ -1,11 +1,14 @@
 """M9 canonical resume -> deterministic semantic chunks, one per resume concept.
 
-Boundaries are semantic (one record = one chunk). Text is never truncated or split by length.
+Boundaries are semantic (one record = one chunk). A record is never truncated or split by length.
 Order: summary, work, projects, education, skills, certifications, awards, languages,
-interests, contact; records keep M9 document order.
+interests, contact, other; records keep M9 document order.
+
+Text that no record claimed is not thrown away: it becomes OTHER chunks (see leftover_chunks).
 """
 
-from ..canonical.models import CanonicalResume
+from ..canonical.models import CanonicalResume, Provenance
+from ..entities.entity_rules import contact_matches
 from . import renderers
 from .models import ChunkProvenance, ChunkType as T, SemanticChunk
 
@@ -14,11 +17,49 @@ SLUGS = {T.SUMMARY: ("summary", "summary"), T.WORK_EXPERIENCE: ("work", "work-ex
          T.PROJECT: ("project", "project"), T.EDUCATION: ("education", "education"),
          T.SKILLS: ("skills", "skills"), T.CERTIFICATION: ("certification", "certification"),
          T.AWARD: ("award", "award"), T.LANGUAGE: ("language", "language"),
-         T.INTEREST: ("interest", "interest"), T.CONTACT: ("contact", "contact")}
+         T.INTEREST: ("interest", "interest"), T.CONTACT: ("contact", "contact"),
+         T.OTHER: ("other", "other")}
+
+MAX_OTHER_CHARS = 1200  # an OTHER chunk is filled up to about this size, always between whole blocks
+MIN_OTHER_CHARS = 40  # leftover text shorter than this is not worth a chunk
 
 
 def unique(values) -> tuple:
     return tuple(dict.fromkeys(values))
+
+
+def leftover_blocks(resume: CanonicalResume):
+    """Text no record claimed, one item per logical block: (section, refs, text).
+
+    Contact details (email, phone, links) are dropped: they must not be embedded.
+    """
+    refs_by_block = {}
+    for ref in resume.validation.unresolved:
+        refs_by_block.setdefault(ref.logical_block_id, []).append(ref)
+    blocks = []
+    for refs in refs_by_block.values():
+        joined = "\n".join(ref.raw_value for ref in refs).replace("\n@", "@")  # rejoin a split email
+        lines = [" ".join(line.split()) for line in joined.splitlines()]
+        lines = [line for line in lines if any(char.isalnum() for char in line) and not contact_matches(line)]
+        if lines:
+            blocks.append((refs[0].section_type.value, refs, "\n".join(lines)))
+    return blocks
+
+
+def leftover_chunks(resume: CanonicalResume):
+    """Pack the leftover blocks into groups: (section, refs, text). A group never mixes sections."""
+    groups = []
+    size = 0
+    for section, refs, text in leftover_blocks(resume):
+        if not groups or groups[-1][0] != section or size + len(text) > MAX_OTHER_CHARS:
+            groups.append((section, [], []))
+            size = 0
+        groups[-1][1].extend(refs)
+        groups[-1][2].append(text)
+        size += len(text)
+    # Fragments such as a lone name or "( Subsidiary of X )" carry no search value, so they are skipped.
+    return [(section, refs, "\n".join(texts)) for section, refs, texts in groups
+            if sum(len(text) for text in texts) >= MIN_OTHER_CHARS]
 
 
 def make_provenance(fields: dict, logical_block_ids=None) -> ChunkProvenance:
@@ -111,4 +152,9 @@ def compile_chunks(resume: CanonicalResume, include_contact: bool = False) -> li
         candidate = resume.candidate
         add(T.CONTACT, renderers.render_contact(candidate), "candidate", None, candidate.provenance,
             {"email": candidate.email, "phone": candidate.phone})
+
+    for i, (section, refs, text) in enumerate(leftover_chunks(resume)):
+        provenance = Provenance(raw_value=text, normalization_status="UNCHANGED", entities=tuple(refs))
+        add(T.OTHER, renderers.render_other(section, text), f"other[{i}]", i, {"unassigned": provenance},
+            {"section": section})
     return chunks

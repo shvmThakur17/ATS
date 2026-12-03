@@ -22,6 +22,7 @@ class ChunkType(str, Enum):
     LANGUAGE = "LANGUAGE"
     INTEREST = "INTEREST"
     CONTACT = "CONTACT"
+    OTHER = "OTHER"  # text no record claimed; kept so nothing in the resume is lost
 
 
 class ChunkProvenance(FrozenModel):

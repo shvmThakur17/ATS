@@ -21,12 +21,20 @@ class ResolvedLogicalText(dict):
 
 def is_record_title(section, block, text, following, following_text):
     """A title followed by body text can belong inside an established section."""
-    if section == SectionType.EXPERIENCE and block.heading_like:
-        return bool(re.search(r"\b(?:Engineer|Developer|Manager|Analyst|Architect|Consultant|Ltd|Limited|Inc|LLC)\b", text, re.I))
-    return (section in (SectionType.PROJECTS, SectionType.EXPERIENCE, SectionType.EDUCATION)
+    job_words = r"\b(?:Engineer|Developer|Manager|Analyst|Architect|Consultant|Ltd|Limited|Inc|LLC)\b"
+    if section == SectionType.EXPERIENCE and block.heading_like and re.search(job_words, text, re.I):
+        return True
+    # Any other bold title (for example a project name) counts when body text follows it.
+    if not (section in (SectionType.PROJECTS, SectionType.EXPERIENCE, SectionType.EDUCATION)
             and block.heading_like and following is not None
-            and not following.heading_like and heading_type(following_text) == SectionType.UNKNOWN
-            and same_flow(block, following))
+            and heading_type(following_text) == SectionType.UNKNOWN
+            and same_flow(block, following)):
+        return False
+    if not following.heading_like:
+        return True
+    # Two bold lines in a row inside a job or project list are usually a sub-heading followed by a
+    # project name ("Core Platform Capabilities" then "OMNI Channel Platform"), not two headings.
+    return section in (SectionType.PROJECTS, SectionType.EXPERIENCE)
 
 
 def resolve_logical_text(logical: LogicalDocumentIR, source: DocumentIR):
@@ -187,9 +195,11 @@ def detect_sections(logical: LogicalDocumentIR, text_by_block: dict[str, str]):
     current = SectionType.UNKNOWN
     heading_id = None
     previous = None
+    last_in_section = None  # (block, section, heading_id) of the last block placed inside a real section
+    heading_pages = {}  # heading block id -> page number it sits on
     for page in logical.pages:
         if not page.logical_blocks:
-            current, heading_id, previous = SectionType.UNKNOWN, None, None
+            current, heading_id, previous, last_in_section = SectionType.UNKNOWN, None, None, None
         for index, block in enumerate(page.logical_blocks):
             key = block.logical_block_id
             if key in seen or block.page_number != page.page_number:
@@ -200,21 +210,52 @@ def detect_sections(logical: LogicalDocumentIR, text_by_block: dict[str, str]):
             following = page.logical_blocks[index + 1] if index + 1 < len(page.logical_blocks) else None
             following_text = text_by_block.get(following.logical_block_id, "") if following else ""
             text = text_by_block[key]
+            if not text.strip():
+                # A blank block (for example one stray space) does not end a section.
+                if current == SectionType.UNKNOWN:
+                    evidence = Evidence(0.0, ("m5/unknown/1",), ("Insufficient heading or continuation evidence",))
+                else:
+                    evidence = Evidence(0.55, ("m5/blank-block/1",), ("Blank block keeps the active section",))
+                output.append(SectionBlock(key, page.page_number, current, heading_id, False, evidence))
+                continue
             section, evidence = heading_evidence(block, text, following, following_text)
             is_heading = evidence is not None
             if is_heading:
                 current, heading_id = section, key
+                heading_pages[key] = page.page_number
+                last_in_section = (block, current, heading_id)
             else:
                 new_page = previous is not None and previous.page_number != block.page_number
                 continues = previous is not None and same_flow(previous, block)
                 if new_page:
                     continues = block.page_number == previous.page_number + 1 and aligned(previous, block)
+                # The reader can visit a page header late (after the first job). Blocks that then sit right
+                # below the last real section block go back to that section instead of staying UNKNOWN.
+                if current == SectionType.UNKNOWN and last_in_section is not None:
+                    last_block = last_in_section[0]
+                    if last_block.page_number == block.page_number and same_flow(last_block, block):
+                        current, heading_id, continues = last_in_section[1], last_in_section[2], True
+                # The reader can also jump back to the top of a later page. Plain text there, in the same
+                # column as the section's last block, still belongs to the section whose heading is on an
+                # earlier page. On the heading's own page such a jump is usually a page header.
+                if (not continues and current != SectionType.UNKNOWN and not block.heading_like
+                        and last_in_section is not None
+                        and heading_pages.get(heading_id, page.page_number) < page.page_number
+                        and min(last_in_section[0].bounding_box.x1, block.bounding_box.x1)
+                        > max(last_in_section[0].bounding_box.x0, block.bounding_box.x0)):
+                    continues = True
                 record_title = is_record_title(current, block, text, following, following_text)
                 mixed_boundary = embedded_heading(block, text, text_by_block) is not None
                 # A composite block's heading typography must not relabel its prefix.
                 record_title = record_title or (mixed_boundary and current != SectionType.UNKNOWN and continues)
                 if (block.heading_like and not record_title) or not text.strip() or not continues:
+                    # An unknown heading below the section really ends it; a jump upward does not.
+                    if block.heading_like and not record_title and last_in_section is not None \
+                            and same_flow(last_in_section[0], block):
+                        last_in_section = None
                     current, heading_id = SectionType.UNKNOWN, None
+                if current != SectionType.UNKNOWN:
+                    last_in_section = (block, current, heading_id)
                 if current == SectionType.UNKNOWN:
                     evidence = Evidence(0.0, ("m5/unknown/1",), ("Insufficient heading or continuation evidence",))
                 else:

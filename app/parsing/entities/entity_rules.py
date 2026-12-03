@@ -9,12 +9,23 @@ EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b")
 PHONE = re.compile(r"(?<!\w)\+?\d[\d ().-]{6,}\d(?!\w)")
 URL = re.compile(r"(?:https?://|www\.)[^\s<>]+|(?:linkedin\.com|github\.com)/[^\s<>]+", re.I)
 MONTH = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
-DATE_PART = rf"(?:{MONTH}\s+(?:19|20)\d{{2}}|(?:0?[1-9]|1[0-2])/(?:19|20)\d{{2}}|(?:19|20)\d{{2}}|Present)"
-DATE_RANGE = re.compile(rf"{DATE_PART}\s*(?:[-–—]|to)\s*{DATE_PART}", re.I)
+# Words that mean "until now" at the end of a date range.
+STILL_WORKING = r"Present|Current|Ongoing|Till\s+(?:date|now|today)"
+DATE_PART = rf"(?:{MONTH}\s+(?:19|20)\d{{2}}|(?:0?[1-9]|1[0-2])/(?:19|20)\d{{2}}|(?:19|20)\d{{2}}|{STILL_WORKING})"
+# "û" and "Û" are how some PDFs extract an en dash; the date normalizer already reads them as a dash.
+DATE_RANGE = re.compile(rf"{DATE_PART}\s*(?:[-–—ûÛ]|to)\s*{DATE_PART}", re.I)
 DATE = re.compile(DATE_PART, re.I)
-BULLET = re.compile(r"^\s*(?:[•·●▪◦*-]|\d+[.)])\s+")
-DEGREE = re.compile(r"(?P<degree>(?:Bachelor|Master|Doctor) of [A-Za-z]+|B\.?Tech\.?|M\.?Tech\.?|B\.?Sc\.?|M\.?Sc\.?|MBA|Ph\.?D\.?|Diploma|10th|12th)(?:\s+in\s+(?P<field>.+))?", re.I)
-ROLE = re.compile(r"\b(?:Engineer|Developer|Manager|Analyst|Architect|Consultant|Designer|Intern|Director)\b", re.I)
+# Bullets: common symbols, symbol-font bullets (private-use characters such as U+F0B7) and "1." / "1)".
+BULLET = re.compile(r"^\s*(?:[•·●▪◦■□▶►➢➤✓✔–—*--]|\d+[.)])\s+")
+DEGREE = re.compile(r"(?P<degree>(?:Bachelor|Master|Doctor) of [A-Za-z]+"
+                    r"|(?:Bachelor|Master|Doctor)(?:'s|’s)?\s+Degree"
+                    r"|B\.?Tech\.?|M\.?Tech\.?|B\.?E\.?|M\.?E\.?|BCA|MCA|B\.?Sc\.?|M\.?Sc\.?|B\.?Com\.?|M\.?Com\.?"
+                    r"|BBA|MBA|Ph\.?D\.?|Diploma|10th|12th)(?:\s+in\s+(?P<field>.+))?", re.I)
+JOB_WORDS = ("Engineer", "Developer", "Manager", "Analyst", "Architect", "Consultant", "Designer", "Intern", "Director",
+             "Lead", "Tester", "Specialist", "Associate", "Administrator", "Officer", "Executive", "Scientist",
+             "Programmer", "Coordinator", "Supervisor", "Trainee", "Technician", "Accountant", "Representative",
+             "Strategist", "Writer", "Teacher", "Lecturer", "Professor", "Head")
+ROLE = re.compile(r"\b(?:" + "|".join(JOB_WORDS) + r")\b", re.I)
 COMPANY = re.compile(r"\b(?:Technologies|Solutions|Ltd\.?|Limited|Inc\.?|LLC|Corporation|Corp\.?)$", re.I)
 INSTITUTION = re.compile(r"\b(?:University|College|Institute|School|Polytechnic)\b", re.I)
 SPOKEN_LANGUAGES = {"english", "hindi", "punjabi", "french", "spanish", "german", "arabic", "mandarin", "tamil", "telugu", "bengali", "marathi", "urdu", "japanese", "korean", "portuguese", "italian"}
@@ -156,20 +167,34 @@ def line_matches(section, text, following=""):
         return
     short = len(text.split()) <= MAX_TITLE_WORDS and not PROSE_START.match(text) and not text.endswith((".", "!", "?"))
     if section == S.EXPERIENCE:
+        if not any(char.isalnum() for char in text):
+            return  # a lone bullet symbol or separator carries no information
         date = DATE_RANGE.search(text)
-        if date and date.end() == len(text):
-            title = text[:date.start()].rstrip()
-            if title and len(title.split()) <= MAX_TITLE_WORDS and ROLE.search(title) and not PROSE_START.match(title):
-                yield E.ROLE, 0, len(title), "role-followed-by-date-range"
-                yield E.DATE_RANGE, date.start(), date.end(), "role-followed-by-date-range"
+        after_date = text[date.end():].strip() if date else ""
+        # "Role | Company | Jan 2020 - Present (note)": a short title line that holds the date range.
+        if date and (after_date == "" or after_date.startswith("(")):
+            title = text[:date.start()].rstrip(" |,-–—")
+            if title and len(title.split()) <= MAX_TITLE_WORDS and not PROSE_START.match(title):
+                for part in re.finditer(r"[^|]+", title):
+                    value = part.group().strip()
+                    if value:
+                        start = part.start() + len(part.group()) - len(part.group().lstrip())
+                        kind = E.ROLE if ROLE.search(value) else E.COMPANY
+                        rule = "role-followed-by-date-range" if kind == E.ROLE else "company-followed-by-date-range"
+                        yield kind, start, start + len(value), rule
+                yield E.DATE_RANGE, date.start(), date.end(), "title-followed-by-date-range"
+                if after_date:  # keep the note after the date (for example "(Subsidiary of X)") as text
+                    yield E.UNKNOWN, text.index(after_date, date.end()), len(text), "text-after-date-range"
                 return
-        if short and ROLE.search(text):
+        short_title = len(text.split()) <= MAX_ITEM_WORDS and short
+        if short_title and ROLE.search(text):
             yield E.ROLE, 0, len(text), "short-role-title"
         elif len(text.split()) <= MAX_TITLE_WORDS and not PROSE_START.match(text) and COMPANY.search(text):
             yield E.COMPANY, 0, len(text), "organization-suffix"
         elif short and re.fullmatch(r"[A-Z][A-Za-z .'-]+,\s*[A-Z][A-Za-z .'-]+", text):
             yield E.LOCATION, 0, len(text), "city-country-shaped-line"
-        elif text.endswith((".", "!")) or BULLET.match(text):
+        else:
+            # Everything else under a job (bullets, wrapped lines, project titles) describes that job.
             yield E.DESCRIPTION, 0, len(text), "experience-description-line"
     elif section == S.EDUCATION:
         degree = DEGREE.fullmatch(text)
@@ -190,6 +215,9 @@ def line_matches(section, text, following=""):
     elif section == S.CERTIFICATIONS:
         if short and re.search(r"\b(?:Certified|Certification|Certificate)\b", text, re.I):
             yield E.CERTIFICATION, 0, len(text), "certification-name-cue"
+        elif short and any(char.isalnum() for char in text):
+            # Under a Certifications heading a short line is a certification or course name.
+            yield E.CERTIFICATION, 0, len(text), "certification-section-line"
     elif section == S.AWARDS:
         if short and re.search(r"\b(?:Award|Medal|Prize)\b", text, re.I):
             yield E.AWARD, 0, len(text), "award-name-cue"

@@ -98,7 +98,7 @@ class JDParserTests(unittest.TestCase):
         self.assertEqual(units[0].text, "Required skills: C#, ASP.NET Core, .NET, SQL Server, REST APIs")
         minimal = build_query_units(parse("Required Skills\n- C#\n\nResponsibilities\n- Build"), MatchingConfig())
         self.assertEqual([u.query_type.value for u in minimal], ["REQUIRED_SKILLS", "RESPONSIBILITIES"])
-        self.assertEqual(units[2].chunk_types, ("WORK_EXPERIENCE", "PROJECT", "SUMMARY"))
+        self.assertEqual(units[2].chunk_types, ("WORK_EXPERIENCE", "PROJECT", "SUMMARY", "OTHER"))
 
 
 if __name__ == "__main__":

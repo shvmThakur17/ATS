@@ -67,7 +67,7 @@ def namespace_isolation_test(config, embedding_dimension, template, client):
 
 
 def main():
-    pdf_path = PROJECT_ROOT / "uploads" / "Kukoo.pdf"
+    pdf_path = Path(next((a for a in sys.argv[1:] if not a.startswith("--")), PROJECT_ROOT / "uploads" / "Kukoo.pdf"))  # any PDF: pass its path
     if not pdf_path.is_file():
         raise FileNotFoundError(f"Input PDF does not exist: {pdf_path}")
     document = run_stage("M1 PDF Object Extraction", extract_pdf, pdf_path)

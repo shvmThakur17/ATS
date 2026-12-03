@@ -44,7 +44,8 @@ class ChunkTests(unittest.TestCase):
     def test_counts_per_type(self):
         counts = {t: len(of(self.chunks, t)) for t in T}
         self.assertEqual(counts, {T.SUMMARY: 1, T.WORK_EXPERIENCE: 2, T.PROJECT: 2, T.EDUCATION: 2, T.SKILLS: 1,
-                                  T.CERTIFICATION: 1, T.AWARD: 1, T.LANGUAGE: 1, T.INTEREST: 1, T.CONTACT: 0})
+                                  T.CERTIFICATION: 1, T.AWARD: 1, T.LANGUAGE: 1, T.INTEREST: 1, T.CONTACT: 0,
+                                  T.OTHER: 0})  # "DOT NET DEVELOPER" is leftover text, but too short to be a chunk
 
     def test_summary_chunk(self):
         c = of(self.chunks, T.SUMMARY)[0]
@@ -114,17 +115,41 @@ class ChunkTests(unittest.TestCase):
         self.assertNotIn("@", c.text)
         self.assertEqual((c.metadata["email"], c.metadata["phone"]), ("kukoo@gmail.com", "8683077463"))
         self.assertEqual(c.chunk_id, "resume-contact-001")
-        self.assertEqual(chunks[-1], c)  # contact is last
+        self.assertEqual([x for x in chunks if x.chunk_type != T.OTHER][-1], c)  # contact is last before OTHER
 
     def test_contact_chunk_absent_when_no_name_or_location(self):
         chunks = compile_chunks(canon((E.EMAIL, "a@b.com", C, 0)), include_contact=True)
         self.assertEqual(chunks, [])
 
-    def test_unknown_is_not_a_chunk(self):
-        resume = canon((E.UNKNOWN, "DOT NET DEVELOPER", S.UNKNOWN, 1))
-        self.assertEqual(compile_chunks(resume), [])
-        self.assertTrue(all("DOT NET DEVELOPER" not in c.text and "DOT NET DEVELOPER" not in json.dumps(c.metadata)
-                            for c in self.chunks))
+    def test_unknown_text_becomes_an_other_chunk(self):
+        text = "DOT NET DEVELOPER with ASP.NET Core and SQL Server"
+        (chunk,) = compile_chunks(canon((E.UNKNOWN, text, S.UNKNOWN, 1)))
+        self.assertEqual((chunk.chunk_type, chunk.text, chunk.chunk_id), (T.OTHER, text, "resume-other-001"))
+        self.assertEqual(chunk.metadata["section"], "UNKNOWN")
+
+    def test_tiny_leftover_text_is_not_a_chunk(self):
+        for text in ("DOT NET DEVELOPER", "( Subsidiary of Outline )", "Hamirpur"):
+            self.assertEqual(compile_chunks(canon((E.UNKNOWN, text, S.UNKNOWN, 1))), [])
+
+    def test_other_chunk_names_its_section(self):
+        resume = canon((E.UNKNOWN, "Built a payment portal for the finance team in Angular", X, 1))
+        (chunk,) = compile_chunks(resume)
+        self.assertEqual(chunk.text, "Section: Experience\nBuilt a payment portal for the finance team in Angular")
+
+    def test_other_chunk_keeps_contact_details_out(self):
+        resume = canon((E.UNKNOWN, "Team Lead of an eleven person engineering group", S.UNKNOWN, 1),
+                       (E.UNKNOWN, "+91 9465888962", S.UNKNOWN, 2),
+                       (E.UNKNOWN, "jane.doe", S.UNKNOWN, 3), (E.UNKNOWN, "@example.com", S.UNKNOWN, 3),
+                       (E.UNKNOWN, "|", S.UNKNOWN, 4))
+        (chunk,) = compile_chunks(resume)
+        self.assertEqual(chunk.text, "Team Lead of an eleven person engineering group")
+
+    def test_other_chunks_split_between_blocks_when_large(self):
+        lines = [(E.UNKNOWN, f"Line {i} " + "x" * 500, X, i) for i in range(5)]
+        chunks = compile_chunks(canon(*lines))
+        self.assertEqual([c.chunk_type for c in chunks], [T.OTHER] * 3)
+        self.assertTrue(all(len(c.text) < 1500 for c in chunks))
+        self.assertEqual("".join(c.text for c in chunks).count("Line "), 5)  # nothing lost
 
     def test_ids_and_order(self):
         self.assertEqual([c.chunk_id for c in self.chunks],

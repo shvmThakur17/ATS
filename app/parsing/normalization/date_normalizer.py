@@ -13,7 +13,9 @@ MONTHS = {name: number for number, names in enumerate(
 MIN_YEAR, MAX_YEAR = 1900, 2100
 ARTIFACT_SEPARATORS = "ûÛ�"
 
-TOKEN = r"(?:[A-Za-z]{3,9}\.?\s+\d{4}|\d{1,2}/\d{4}|\d{4}-\d{1,2}|\d{4}|present|current)"
+PRESENT_WORDS = ("present", "current", "ongoing", "till date", "till now", "till today")  # "until now"
+PRESENT = r"present|current|ongoing|till\s+(?:date|now|today)"
+TOKEN = rf"(?:[A-Za-z]{{3,9}}\.?\s+\d{{4}}|\d{{1,2}}/\d{{4}}|\d{{4}}-\d{{1,2}}|\d{{4}}|{PRESENT})"
 SEPARATOR = rf"(?:[-–—]|to|[{ARTIFACT_SEPARATORS}])"
 RANGE = re.compile(rf"(?P<a>{TOKEN})\s*(?P<sep>{SEPARATOR})\s*(?P<b>{TOKEN})", re.IGNORECASE)
 SINGLE = re.compile(TOKEN, re.IGNORECASE)
@@ -40,9 +42,13 @@ def check_month(month: int) -> int:
     return month
 
 
+def is_present(token: str) -> bool:
+    return " ".join(token.lower().split()) in PRESENT_WORDS
+
+
 def parse_token(token: str):
     """Return (year, month, is_present, rule)."""
-    if token.lower() in ("present", "current"):
+    if is_present(token):
         return None, None, True, "date/present"
     if match := MONTH_NAME_YEAR.fullmatch(token):
         month = MONTHS.get(match[1].lower())
@@ -80,7 +86,7 @@ def normalize_date_range(raw: str, sources: tuple[EntityRef, ...] = ()) -> Norma
         return fail(Status.UNKNOWN, "malformed-date", f"{text!r} is not a recognised date or date range")
     try:
         if range_match:
-            if range_match["a"].lower() in ("present", "current"):
+            if is_present(range_match["a"]):
                 raise DateProblem("malformed-range", "a range cannot start with Present", Status.UNKNOWN)
             start = parse_token(range_match["a"])
             end = parse_token(range_match["b"])
